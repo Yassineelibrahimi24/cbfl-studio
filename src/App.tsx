@@ -125,11 +125,11 @@ function Shell() {
       ? recorded.id
       : project.tracks.find((item) => item.kind === 'audio' && item.id !== TRACK.vocals)?.id ?? stateRef.current.selectedTrackId;
     const prefix = vocal ? 'Vocal' : 'Take';
+    const count = project.samples.filter((sample) => sample.name.startsWith(prefix)).length + 1;
     dispatch({
       type: 'edit',
       history: true,
       recipe: (draft) => {
-        const count = draft.samples.filter((sample) => sample.name.startsWith(prefix)).length + 1;
         draft.samples.push({ id, name: `${prefix} ${count}` });
         draft.clips.push({
           id: uid('clip'),
@@ -144,7 +144,7 @@ function Shell() {
     blobsDirty.current = true;
     dispatch({
       type: 'status',
-      text: vocal ? 'Recorded a vocal on the Vocals lane.' : 'Recorded a clip onto the audio track.',
+      text: vocal ? `Recorded ${prefix} ${count} on My voice.` : 'Recorded a clip onto the audio track.',
     });
   };
 
@@ -311,18 +311,27 @@ function Shell() {
       },
     });
     setMade(true);
+    const trackId = part === 'bass' ? TRACK.bass : part === 'melody' ? TRACK.melody : TRACK.drums;
+    dispatch({ type: 'selectTrack', trackId });
     hear(next);
   };
 
-  const makeBeat = async () => {
+  const reshape = async (part: 'all' | 'drums' | 'bass' | 'melody') => {
     void engineRef.current?.resume();
-    const seed = stateRef.current.theorySeed;
+    const previous = beatRef.current ?? planBeat(mood, stateRef.current.theorySeed);
+    const seed = previous.seed + 1;
     dispatch({ type: 'bumpSeed' });
-    const plan = planBeat(mood, seed);
-    const voices = await installVoices(mood);
-    commitBeat('all', plan, voices);
+    const plan = part === 'all' ? planBeat(mood, seed) : { ...previous, seed };
+    const voices = await installVoices(plan.mood);
+    commitBeat(part, plan, voices);
     setVoiceError('');
-    dispatch({ type: 'status', text: `Here's your ${mood} beat. It is already in time.` });
+    const note = part === 'drums' ? 'New rhythm. The rest of the song stayed.' : part === 'bass' ? 'New low notes. The rest of the song stayed.' : part === 'melody' ? 'New tune. The rest of the song stayed.' : 'Here is your beat.';
+    dispatch({ type: 'status', text: note });
+  };
+
+  const openStudio = () => {
+    dispatch({ type: 'selectTrack', trackId: TRACK.drums });
+    setAdvanced(true);
   };
 
   const addVoice = () => {
@@ -467,10 +476,13 @@ function Shell() {
             playing={state.transport.playing}
             recording={state.transport.recording}
             voiceError={voiceError}
-            onMake={() => void makeBeat()}
+            onMake={() => void reshape('all')}
+            onRhythm={() => void reshape('drums')}
+            onLow={() => void reshape('bass')}
+            onTune={() => void reshape('melody')}
             onVoice={addVoice}
             onDownload={() => void onExport('mp3')}
-            onAdvanced={() => setAdvanced(true)}
+            onAdvanced={openStudio}
           />
         </div>
       </EngineContext.Provider>

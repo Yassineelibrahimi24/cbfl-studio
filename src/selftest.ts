@@ -142,6 +142,23 @@ for (const mood of ['chill', 'hard', 'sad', 'bouncy'] as const) {
     check(!review.some((item) => item.id.startsWith('key-')), `${mood} seed ${seed} stays in key`);
     const drum = song.clips.find((clip) => clip.trackId === TRACK.drums && clip.kind === 'step');
     check(!!drum && drum.kind === 'step' && drum.rows[1]?.cells[4]?.on === true && drum.rows[1]?.cells[12]?.on === true, `${mood} snare is on counts 2 and 4`);
+    const keptChords = JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.keys));
+    const keptTune = JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.melody));
+    const keptLow = JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.bass));
+    writeBeat(song, { ...planBeat(mood, seed), seed: seed + 1 }, 'drums', voices);
+    check(JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.keys)) === keptChords, `${mood} rhythm change keeps the chords`);
+    check(JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.melody)) === keptTune, `${mood} rhythm change keeps the tune`);
+    check(JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.bass)) === keptLow, `${mood} rhythm change keeps the low notes`);
+    check(!critiqueProject(song).some((item) => item.id === 'low-end'), `${mood} rhythm change still keeps the low notes off the kick`);
+    const keptDrums = JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.drums));
+    writeBeat(song, { ...planBeat(mood, seed), seed: seed + 5 }, 'bass', voices);
+    check(JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.drums)) === keptDrums, `${mood} low-note change keeps the rhythm`);
+    check(JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.melody)) === keptTune, `${mood} low-note change keeps the tune`);
+    check(!critiqueProject(song).some((item) => item.id === 'low-end' || item.id.startsWith('key-')), `${mood} new low notes stay in key and off the kick`);
+    writeBeat(song, { ...planBeat(mood, seed), seed: seed + 2 }, 'melody', voices);
+    check(JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.bass)) !== keptLow, `${mood} low-note change writes a new part`);
+    check(JSON.stringify(song.clips.find((clip) => clip.trackId === TRACK.drums)) === keptDrums, `${mood} tune change keeps the rhythm`);
+    check(!critiqueProject(song).some((item) => item.id.startsWith('key-')), `${mood} new tune stays in key`);
   }
 }
 

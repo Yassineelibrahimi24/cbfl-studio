@@ -165,7 +165,7 @@ export function TransportBar({
             const value = event.target.value.trim() || 'A minor';
             if (value === project.key) return;
             dispatch({ type: 'edit', history: true, recipe: (draft) => { draft.key = value; } });
-            dispatch({ type: 'status', text: 'This does not move notes you already wrote.' });
+            dispatch({ type: 'status', text: 'Changing the key does not move notes you already wrote.' });
           }}
         />
       </label>
@@ -197,7 +197,7 @@ export function TransportBar({
       </>}
       <button className="btn" {...tip(HELP.undo, setHelp)} onClick={() => dispatch({ type: 'undo' })}>Undo</button>
       <button className="btn" {...tip(HELP.redo, setHelp)} onClick={() => dispatch({ type: 'redo' })}>Redo</button>
-      {onSimple ? <button className="btn" type="button" onClick={onSimple}>Simple view</button> : null}
+      {onSimple ? <button className="btn" type="button" title="Close this and keep your edits." onClick={onSimple}>Close</button> : null}
       </div>
       <details className="menu">
         <summary {...tip(HELP.save, setHelp)}>File</summary>

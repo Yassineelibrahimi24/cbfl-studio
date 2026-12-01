@@ -415,14 +415,31 @@ select { background: var(--bg); border: 1px solid var(--line); border-radius: 4p
 .mood.on { border-color: var(--accent); background: #2a2118; }
 .mood strong { font-size: 18px; }
 .mood span { color: var(--faint); font-size: 13px; }
-.actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.shape {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.shape strong { font-size: 16px; }
+.shape span { color: var(--faint); font-size: 13px; line-height: 1.3; }
+.shape.play { background: var(--good); color: #062216; border-color: transparent; }
+.shape.play span { color: #0c3a22; }
+.shape.stop { background: #c4473a; color: white; border-color: transparent; }
+.shape.stop span { color: #ffe8e4; }
 .btn.big { width: 100%; padding: 16px 18px; font-size: 18px; border-radius: 12px; }
 .studio-fold { color: var(--faint); font-size: 14px; }
 .studio-fold summary { cursor: pointer; width: fit-content; }
 @media (max-width: 720px) {
   .beginner h1 { font-size: 36px; }
-  .moods { grid-template-columns: 1fr 1fr; }
-  .actions { grid-template-columns: 1fr; }
+  .moods, .actions { grid-template-columns: 1fr; }
 }
 
 .helpbar {

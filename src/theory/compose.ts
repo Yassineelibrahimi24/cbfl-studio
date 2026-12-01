@@ -23,13 +23,6 @@ export const MOODS: { id: MoodId; label: string; blurb: string; bpm: number; key
   { id: 'bouncy', label: 'Bouncy', blurb: 'Light and bright', bpm: 118, key: 'C major' },
 ];
 
-const BASS_STEPS: Record<MoodId, number[]> = {
-  chill: [4, 12],
-  hard: [2, 6],
-  sad: [4, 14],
-  bouncy: [4, 12],
-};
-
 export function moodById(id: MoodId) {
   return MOODS.find((mood) => mood.id === id) ?? MOODS[0];
 }
@@ -55,8 +48,8 @@ function hatHits(mood: MoodId, variant: number): { step: number; velocity: numbe
     if (mood === 'sad' && step % 8 !== 0) continue;
     if ((mood === 'chill' || mood === 'bouncy') && step % 2 !== 0) continue;
     if (mood === 'bouncy' && variant === 2 && step % 4 !== 2) continue;
-    const accent = step % 4 === 0 ? 0.32 : step % 2 === 0 ? 0.2 : 0.12;
-    hits.push({ step, velocity: mood === 'hard' ? accent : accent * 0.85 });
+    const accent = step % 4 === 0 ? 0.14 : step % 2 === 0 ? 0.08 : 0.05;
+    hits.push({ step, velocity: mood === 'hard' ? accent : accent * 0.7 });
   }
   return hits;
 }
@@ -110,15 +103,52 @@ export function writeBeat(project: Project, plan: BeatPlan, part: 'all' | 'drums
     setVolume(project, TRACK.keys, 0.55);
     setVolume(project, TRACK.melody, 0.62);
   }
-  if (part === 'all' || part === 'drums') writeDrums(project, plan, voices);
+  if (part === 'all' || part === 'drums') writeDrums(project, plan, voices, part === 'drums');
   if (part === 'all') writeChords(project, plan, key);
   if (part === 'all' || part === 'bass') writeBass(project, plan, key);
-  if (part === 'all' || part === 'melody') writeMelody(project, plan, key, part === 'melody');
+  if (part === 'all' || part === 'melody') writeMelody(project, plan, key);
 }
 
-function writeDrums(project: Project, plan: BeatPlan, voices: DrumVoices): void {
+function kickStepSet(project: Project): Set<number> {
+  const clip = project.clips.find((item) => item.trackId === TRACK.drums && item.kind === 'step');
+  const steps = new Set<number>();
+  if (!clip || clip.kind !== 'step') return steps;
+  const kick = clip.rows.find((item) => item.sampleId.includes('kick')) ?? clip.rows[0];
+  kick?.cells.forEach((cell, index) => {
+    if (cell.on) steps.add(index);
+  });
+  return steps;
+}
+
+function bassStarts(project: Project, seed: number): number[] {
+  const kicks = kickStepSet(project);
+  const pool = [2, 4, 6, 10, 12, 14].filter((step) => !kicks.has(step));
+  if (pool.length === 0) return [];
+  const first = pool[Math.abs(seed) % pool.length] ?? pool[0];
+  const rest = pool.filter((step) => step !== first);
+  const second = rest.length > 0 ? rest[Math.abs(seed * 3 + 1) % rest.length] : undefined;
+  return second === undefined ? [first] : [Math.min(first, second), Math.max(first, second)];
+}
+
+function bassStepSet(project: Project): Set<number> {
+  const steps = new Set<number>();
+  const step = stepTicks(project);
+  for (const clip of project.clips) {
+    if (clip.kind !== 'midi' || clip.trackId !== TRACK.bass) continue;
+    for (const note of clip.notes) {
+      if (note.pitch > 48) continue;
+      steps.add(Math.round((clip.startTick + note.tick) / step) % 16);
+    }
+  }
+  return steps;
+}
+
+function writeDrums(project: Project, plan: BeatPlan, voices: DrumVoices, avoidBass: boolean): void {
   const variant = Math.abs(plan.seed) % 3;
-  const kicks = kickSteps(plan.mood, variant).map((step) => ({ step, velocity: plan.mood === 'sad' ? 0.82 : 0.98 }));
+  const taken = avoidBass ? bassStepSet(project) : new Set<number>();
+  const kicks = kickSteps(plan.mood, variant)
+    .filter((step) => !taken.has(step))
+    .map((step) => ({ step, velocity: plan.mood === 'sad' ? 0.82 : 0.98 }));
   const snare = [
     { step: 4, velocity: plan.mood === 'sad' ? 0.62 : 0.88 },
     { step: 12, velocity: plan.mood === 'sad' ? 0.7 : 0.92 },
@@ -163,7 +193,7 @@ function writeBass(project: Project, plan: BeatPlan, key: ReturnType<typeof pars
   const bar = barTicks(project);
   const beat = beatTicks(project);
   const step = stepTicks(project);
-  const steps = BASS_STEPS[plan.mood];
+  const steps = bassStarts(project, plan.seed);
   const notes: MidiNote[] = [];
   plan.degrees.forEach((degree, index) => {
     const pc = (key.root + degreeOffset(degree, key.minor)) % 12;
@@ -187,22 +217,25 @@ function writeBass(project: Project, plan: BeatPlan, key: ReturnType<typeof pars
   });
 }
 
-function writeMelody(project: Project, plan: BeatPlan, key: ReturnType<typeof parseKey>, simpler: boolean): void {
+function writeMelody(project: Project, plan: BeatPlan, key: ReturnType<typeof parseKey>): void {
   const bar = barTicks(project);
   const beat = beatTicks(project);
   const notes: MidiNote[] = [];
   const tonic = nearestPitch(key.root, 74);
+  const variant = Math.abs(plan.seed) % 3;
   plan.degrees.forEach((degree, index) => {
     const quality = diatonicQuality(degree, key.minor);
     const pc = (key.root + degreeOffset(degree, key.minor)) % 12;
     const chord = triadPitches(pc, quality, 74);
     const last = index === plan.degrees.length - 1;
-    const first = last ? tonic : (chord[0] ?? tonic);
-    notes.push({ tick: index * bar, duration: simpler ? beat * 3 : beat * 2, pitch: first, velocity: 0.62 });
-    if (!simpler && !last) {
-      const second = chord[1] ?? first;
-      notes.push({ tick: index * bar + beat * 2, duration: beat, pitch: second, velocity: 0.5 });
+    const first = last ? tonic : (chord[variant % chord.length] ?? tonic);
+    const second = chord[(variant + 1) % chord.length] ?? first;
+    if (variant === 2) {
+      notes.push({ tick: index * bar + beat, duration: beat * 2, pitch: first, velocity: 0.6 });
+      return;
     }
+    notes.push({ tick: index * bar, duration: beat * 2, pitch: first, velocity: 0.62 });
+    if (!last) notes.push({ tick: index * bar + beat * 2, duration: beat, pitch: second, velocity: 0.5 });
   });
   replaceClip(project, TRACK.melody, {
     id: uid('clip'),
