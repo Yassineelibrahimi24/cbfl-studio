@@ -52,7 +52,7 @@ function Shell() {
   const [advanced, setAdvanced] = useState(false);
   const [mood, setMood] = useState<MoodId>('chill');
   const [made, setMade] = useState(false);
-  const [voice, setVoice] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
 
   useEffect(() => {
     const next = new AudioEngine();
@@ -71,6 +71,7 @@ function Shell() {
         if (!cancel) dispatch({ type: 'status', text: 'Storage is unavailable. This session stays in memory.' });
       } finally {
         next.ensureFactory();
+        await warmPack(next);
         if (!cancel) setReady(true);
       }
     })();
@@ -154,7 +155,7 @@ function Shell() {
 
   usePerformance(engine, state, dispatch, toggle);
 
-  const record = async () => {
+  const record = async (forcedTrackId?: string) => {
     const live = engineRef.current;
     const current = stateRef.current;
     if (!live) return;
@@ -162,11 +163,14 @@ function Shell() {
       stop();
       return;
     }
-    const track = current.project.tracks.find((item) => item.id === current.selectedTrackId);
+    const track = current.project.tracks.find((item) => item.id === (forcedTrackId ?? current.selectedTrackId));
     if (track?.kind === 'audio') {
       try {
         await live.startMic();
       } catch {
+        if (forcedTrackId === TRACK.vocals) {
+          setVoiceError('Allow the microphone, then press Add my voice again.');
+        }
         dispatch({ type: 'status', text: 'Microphone permission is needed to record.' });
         return;
       }
@@ -311,41 +315,20 @@ function Shell() {
   };
 
   const makeBeat = async () => {
+    void engineRef.current?.resume();
     const seed = stateRef.current.theorySeed;
     dispatch({ type: 'bumpSeed' });
     const plan = planBeat(mood, seed);
     const voices = await installVoices(mood);
     commitBeat('all', plan, voices);
-    setVoice(false);
+    setVoiceError('');
     dispatch({ type: 'status', text: `Here's your ${mood} beat. It is already in time.` });
   };
 
-  const changeRhythm = async () => {
-    const current = beatRef.current ?? planBeat(mood, stateRef.current.theorySeed);
-    const plan = { ...current, seed: current.seed + 1, mood };
-    const voices = await installVoices(plan.mood);
-    commitBeat('drums', plan, voices);
-    dispatch({ type: 'status', text: 'New rhythm. The rest of the beat stayed.' });
-  };
-
-  const followBass = async () => {
-    const plan = beatRef.current ?? planBeat(mood, stateRef.current.theorySeed);
-    const voices = await installVoices(plan.mood);
-    commitBeat('bass', plan, voices);
-    dispatch({ type: 'status', text: 'The low notes now follow the chords, and they stay off the kick.' });
-  };
-
-  const simplerTune = async () => {
-    const plan = beatRef.current ?? planBeat(mood, stateRef.current.theorySeed);
-    const voices = await installVoices(plan.mood);
-    commitBeat('melody', plan, voices);
-    dispatch({ type: 'status', text: 'Simpler tune. One note in each bar.' });
-  };
-
   const addVoice = () => {
-    setVoice(true);
+    setVoiceError('');
     dispatch({ type: 'selectTrack', trackId: TRACK.vocals });
-    dispatch({ type: 'status', text: 'My voice is selected. Record on top of the beat.' });
+    void record(TRACK.vocals);
   };
 
   const newSong = () => {
@@ -356,7 +339,7 @@ function Shell() {
     dispatch({ type: 'setTransport', patch: { playing: false, recording: false } });
     beatRef.current = null;
     setMade(false);
-    setVoice(false);
+    setVoiceError('');
     setAdvanced(false);
     dispatch({ type: 'newSong' });
   };
@@ -473,28 +456,34 @@ function Shell() {
     return <div className="boot">Starting CBFL…</div>;
   }
 
+  if (!advanced) {
+    return (
+      <EngineContext.Provider value={engine}>
+        <div className="app simple">
+          <Beginner
+            mood={mood}
+            setMood={setMood}
+            ready={made}
+            playing={state.transport.playing}
+            recording={state.transport.recording}
+            voiceError={voiceError}
+            onMake={() => void makeBeat()}
+            onVoice={addVoice}
+            onDownload={() => void onExport('mp3')}
+            onAdvanced={() => setAdvanced(true)}
+          />
+        </div>
+      </EngineContext.Provider>
+    );
+  }
+
   return (
     <EngineContext.Provider value={engine}>
       <HelpProvider>
-        <div className={advanced ? 'app' : 'app simple'}>
-          <TransportBar onPlay={play} onStop={stop} onRecord={() => void record()} onSave={() => void save()} onReload={() => void reload()} onNewSong={newSong} onExport={(kind) => void onExport(kind)} onSimple={advanced ? () => setAdvanced(false) : null} simple={!advanced} />
+        <div className="app">
+          <TransportBar onPlay={play} onStop={stop} onRecord={() => void record()} onSave={() => void save()} onReload={() => void reload()} onNewSong={newSong} onExport={(kind) => void onExport(kind)} onSimple={() => setAdvanced(false)} simple={false} />
           <Playlist onDropSample={onDropSample} />
           <SidePanel onEnableMidi={() => void (window as unknown as { __cbflEnableMidi?: () => Promise<void> }).__cbflEnableMidi?.()} onImportSample={(bytes, name) => addSample(bytes, name)} />
-          {advanced ? null : (
-            <Beginner
-              mood={mood}
-              setMood={setMood}
-              ready={made}
-              voice={voice}
-              onMake={() => void makeBeat()}
-              onRhythm={() => void changeRhythm()}
-              onBass={() => void followBass()}
-              onSimpler={() => void simplerTune()}
-              onVoice={addVoice}
-              onRecord={() => void record()}
-              onAdvanced={() => setAdvanced(true)}
-            />
-          )}
           <Editor />
           <Mixer />
           <HelpBar />
@@ -502,6 +491,20 @@ function Shell() {
       </HelpProvider>
     </EngineContext.Provider>
   );
+}
+
+async function warmPack(live: AudioEngine): Promise<void> {
+  await Promise.all(FREE_PACK.map(async (item) => {
+    if (live.getBuffer(item.id)) return;
+    try {
+      const response = await fetch(item.url);
+      if (!response.ok) return;
+      const audio = await live.ctx.decodeAudioData((await response.arrayBuffer()).slice(0));
+      live.setBuffer(item.id, audio);
+    } catch {
+      /* Make a beat falls back to the built-in drum if this file cannot be decoded */
+    }
+  }));
 }
 
 function uniqueSampleName(project: State['project'], raw: string): string {

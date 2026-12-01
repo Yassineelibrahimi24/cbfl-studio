@@ -7,7 +7,14 @@ import { secondsPerTick } from './timeline';
 
 export type LiveVoice = { startTime: number; stop: (when: number) => void };
 
-export type BassVoice = { osc: OscillatorNode; gain: GainNode; freq: number; until: number; level: number };
+export type BassVoice = {
+  osc: OscillatorNode;
+  harm: OscillatorNode;
+  gain: GainNode;
+  freq: number;
+  until: number;
+  level: number;
+};
 
 function stopNode(node: AudioScheduledSourceNode, when: number): void {
   try {
@@ -76,7 +83,7 @@ export function triggerWire(
     const dur = Math.max(0.05, (ev.durationTicks ?? project.ticksPerBeat) * spt);
     const vel = clamp(ev.velocity, 0.02, 1);
     if (ev.mono) return trigger808(ctx, chain.input, bass, ev.trackId, time, freq, dur, vel, limit);
-    return triggerPoly(ctx, chain.input, time, freq, dur, vel * 0.28, 'triangle', limit);
+    return triggerPoly(ctx, chain.input, time, freq, dur, vel * 0.46, limit);
   }
   return null;
 }
@@ -88,28 +95,45 @@ function triggerPoly(
   freq: number,
   dur: number,
   vel: number,
-  type: OscillatorType,
   limit: number,
 ): LiveVoice {
-  const osc = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(Math.min(2800, freq * 5), time);
+  filter.Q.setValueAtTime(0.6, time);
+  const body = ctx.createOscillator();
+  const air = ctx.createOscillator();
+  const bodyGain = ctx.createGain();
+  const airGain = ctx.createGain();
+  body.type = 'sine';
+  air.type = 'triangle';
+  body.frequency.setValueAtTime(freq, time);
+  air.frequency.setValueAtTime(freq * 2.003, time);
+  bodyGain.gain.setValueAtTime(0.78, time);
+  airGain.gain.setValueAtTime(0.16, time);
+  body.connect(bodyGain);
+  air.connect(airGain);
+  bodyGain.connect(filter);
+  airGain.connect(filter);
   const gain = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, time);
   const peak = Math.max(0.0002, vel);
   gain.gain.setValueAtTime(0.0001, time);
-  gain.gain.exponentialRampToValueAtTime(peak, time + 0.012);
-  const end = Math.min(limit - 0.02, time + dur + 0.05);
-  gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(time + 0.03, end));
-  osc.connect(gain);
+  gain.gain.exponentialRampToValueAtTime(peak, time + 0.018);
+  const end = Math.min(limit - 0.02, time + dur + 0.08);
+  gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(time + 0.05, end));
+  filter.connect(gain);
   gain.connect(dest);
-  osc.start(time);
-  stopNode(osc, end + 0.02);
+  body.start(time);
+  air.start(time);
+  stopNode(body, end + 0.02);
+  stopNode(air, end + 0.02);
   return {
     startTime: time,
     stop: (when) => {
       gain.gain.cancelScheduledValues(when);
       gain.gain.setValueAtTime(0, when);
-      stopNode(osc, when);
+      stopNode(body, when);
+      stopNode(air, when);
     },
   };
 }
@@ -133,32 +157,46 @@ function trigger808(
     prev.gain.gain.setValueAtTime(Math.max(0.0002, prev.level), time);
     prev.gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
     stopNode(prev.osc, time + 0.04);
+    stopNode(prev.harm, time + 0.04);
   }
   const osc = ctx.createOscillator();
+  const harm = ctx.createOscillator();
+  const harmGain = ctx.createGain();
   const gain = ctx.createGain();
   osc.type = 'sine';
+  harm.type = 'sine';
+  harmGain.gain.setValueAtTime(0.28, time);
   osc.frequency.setValueAtTime(startFreq, time);
+  harm.frequency.setValueAtTime(startFreq * 2, time);
   if (Math.abs(startFreq - freq) > 0.5) {
     osc.frequency.exponentialRampToValueAtTime(freq, time + 0.045);
+    harm.frequency.exponentialRampToValueAtTime(freq * 2, time + 0.045);
   }
   const dropAt = Math.min(limit - 0.05, time + Math.max(0.28, dur));
-  osc.frequency.exponentialRampToValueAtTime(Math.max(22, freq * 0.62), Math.max(time + 0.08, dropAt));
-  const peak = Math.max(0.0002, vel * 0.9);
+  const landed = Math.max(time + 0.08, dropAt);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(22, freq * 0.62), landed);
+  harm.frequency.exponentialRampToValueAtTime(Math.max(44, freq * 1.24), landed);
+  const peak = Math.max(0.0002, vel * 0.82);
   const release = Math.min(limit - 0.02, time + Math.max(0.28, dur + 0.12));
   gain.gain.setValueAtTime(0.0001, time);
-  gain.gain.exponentialRampToValueAtTime(peak, time + 0.006);
+  gain.gain.exponentialRampToValueAtTime(peak, time + 0.008);
   gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(time + 0.05, release));
   osc.connect(gain);
+  harm.connect(harmGain);
+  harmGain.connect(gain);
   gain.connect(dest);
   osc.start(time);
+  harm.start(time);
   stopNode(osc, release + 0.03);
-  bass.set(trackId, { osc, gain, freq, until: release, level: peak });
+  stopNode(harm, release + 0.03);
+  bass.set(trackId, { osc, harm, gain, freq, until: release, level: peak });
   return {
     startTime: time,
     stop: (when) => {
       gain.gain.cancelScheduledValues(when);
       gain.gain.setValueAtTime(0, when);
       stopNode(osc, when);
+      stopNode(harm, when);
       if (bass.get(trackId)?.osc === osc) bass.delete(trackId);
     },
   };

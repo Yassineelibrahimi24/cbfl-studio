@@ -132,7 +132,7 @@ check(migrated.tracks.some((track) => track.id === TRACK.vocals), 'an older song
 check(migrated.tracks.findIndex((track) => track.id === TRACK.vocals) === migrated.tracks.findIndex((track) => track.id === TRACK.audio) + 1, 'vocals sit after the audio lane');
 check(ensureVocals(project) === project, 'a song that already has vocals is left in place');
 
-const voices = { kick: 'k', snare: 's', hat: 'h', perc: 'p' };
+const voices = { kick: 'pack_kick_soft', snare: 'pack_snare_tight', hat: 'pack_hat_tick', perc: 'pack_rim' };
 for (const mood of ['chill', 'hard', 'sad', 'bouncy'] as const) {
   for (const seed of [0, 1, 2, 3, 4]) {
     const song = createDefaultProject();

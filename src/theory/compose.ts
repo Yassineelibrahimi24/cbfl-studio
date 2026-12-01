@@ -44,7 +44,7 @@ export function planBeat(mood: MoodId, seed: number): BeatPlan {
 
 function kickSteps(mood: MoodId, variant: number): number[] {
   if (mood === 'hard') return variant === 2 ? [0, 8, 12] : variant === 1 ? [0, 4, 8, 10, 12] : [0, 4, 8, 12];
-  if (mood === 'bouncy') return variant === 1 ? [0, 6, 8, 14] : variant === 2 ? [0, 8, 10] : [0, 6, 8];
+  if (mood === 'bouncy') return variant === 1 ? [0, 6, 8, 10] : variant === 2 ? [0, 8, 10] : [0, 6, 8];
   if (mood === 'sad') return variant === 1 ? [0, 8, 10] : [0, 8];
   return variant === 1 ? [0, 6, 8] : variant === 2 ? [0, 8, 10] : [0, 8];
 }
@@ -107,8 +107,8 @@ export function writeBeat(project: Project, plan: BeatPlan, part: 'all' | 'drums
     renameJargon(project);
     setVolume(project, TRACK.drums, 0.84);
     setVolume(project, TRACK.bass, 0.76);
-    setVolume(project, TRACK.keys, 0.4);
-    setVolume(project, TRACK.melody, 0.58);
+    setVolume(project, TRACK.keys, 0.55);
+    setVolume(project, TRACK.melody, 0.62);
   }
   if (part === 'all' || part === 'drums') writeDrums(project, plan, voices);
   if (part === 'all') writeChords(project, plan, key);
